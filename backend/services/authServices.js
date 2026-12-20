@@ -10,7 +10,9 @@ const {
     generateRefreshToken,
     hashToken
 
-}=require("../utils/createError")
+}=require("../utils/generateToken")
+
+
 
 
 
@@ -153,9 +155,126 @@ const loginService = async (data) => {
         }
     }
 }
+const getCurrentUserService = async (userId) => {
+
+    const user = await User.findById(userId)
+        .select("-password")
+
+    if (!user) {
+        throw createError("User not found", 404)
+    }
+
+    if (!user.isActive) {
+        throw createError("Account is deactivated", 403)
+    }
+
+    return user
+}
+const refreshService = async (refreshToken) => {
+
+    if (!refreshToken) {
+        throw createError("Refresh token is missing", 401)
+    }
+
+    const decoded = await new Promise((resolve, reject) => {
+
+        jwt.verify(
+            refreshToken,
+            process.env.REFRESH_TOKEN_SECRET,
+            { algorithms: ["HS256"] },
+            (err, decoded) => {
+
+                if (err) {
+                    return reject(
+                        createError("Invalid or expired refresh token", 401)
+                    )
+                }
+
+                resolve(decoded)
+            }
+        )
+    })
+
+    const storedToken = await RefreshToken.findOne({
+        token: hashToken(refreshToken),
+        userId: decoded.userId,
+        isRevoked: false,
+        expiresAt: { $gt: new Date() }
+    })
+
+    if (!storedToken) {
+        throw createError("Refresh token is invalid or revoked", 401)
+    }
+
+    const user = await User.findById(decoded.userId)
+
+    if (!user || !user.isActive) {
+        throw createError("Account is inactive", 403)
+    }
+
+    if (user.role !== "super_admin") {
+
+        const company = await Company.findById(user.companyId)
+
+        if (!company || !company.isActive) {
+            throw createError("Company is inactive", 403)
+        }
+    }
+
+    const revokedToken = await RefreshToken.findOneAndUpdate(
+        {
+            _id: storedToken._id,
+            isRevoked: false,
+            expiresAt: { $gt: new Date() }
+        },
+        {
+            isRevoked: true
+        }
+    )
+
+    if (!revokedToken) {
+        throw createError("Refresh token already used", 401)
+    }
+
+    const newAccessToken = generateAccessToken(user)
+    const newRefreshToken = generateRefreshToken(user)
+
+    const newDecoded = jwt.decode(newRefreshToken)
+    const expiresAt = new Date(newDecoded.exp * 1000)
+
+    await RefreshToken.create({
+        userId: user._id,
+        token: hashToken(newRefreshToken),
+        expiresAt: expiresAt
+    })
+
+    return {
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+        expiresAt: expiresAt
+    }
+}
+
+const logoutService = async (refreshToken) => {
+
+    if (refreshToken) {
+
+        await RefreshToken.findOneAndUpdate(
+            {
+                token: hashToken(refreshToken),
+                isRevoked: false
+            },
+            {
+                isRevoked: true
+            }
+        )
+    }
+}
+
+
 
 
 module.exports = {
-    registerCompanyService,loginService
+    registerCompanyService,loginService,getCurrentUserService,refreshService,logoutService
 }
 

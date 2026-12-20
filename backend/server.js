@@ -32,6 +32,8 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth",require("./routes/authRoutes"))
 
+app.use("/api/companies", require("./routes/companyRoutes"))
+
 
 app.use(errorHandler)
 
