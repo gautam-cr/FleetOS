@@ -8,7 +8,11 @@ const tenantIsolation = require("../middleware/tenantIsolation")
 
 const {
     getAllCompanies,
-    getOwnCompany
+    getOwnCompany,
+    getCompanyById,
+    updateCompany,
+    activateCompany,
+    deactivateCompany
 } = require("../controllers/companyController")
 
 router.get(
@@ -26,6 +30,39 @@ router.get(
     authorizeRoles("company_admin"),
     tenantIsolation,
     getOwnCompany
+)
+
+router.patch(
+    "/me",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin"),
+    tenantIsolation,
+    updateCompany
+)
+
+router.get(
+    "/:id",
+    validate,
+    verifyAccount,
+    authorizeRoles("super_admin"),
+    getCompanyById
+)
+
+router.patch(
+    "/:id/activate",
+    validate,
+    verifyAccount,
+    authorizeRoles("super_admin"),
+    activateCompany
+)
+
+router.patch(
+    "/:id/deactivate",
+    validate,
+    verifyAccount,
+    authorizeRoles("super_admin"),
+    deactivateCompany
 )
 
 module.exports = router
