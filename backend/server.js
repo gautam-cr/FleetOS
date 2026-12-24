@@ -33,7 +33,7 @@ app.get("/", (req, res) => {
 app.use("/api/auth",require("./routes/authRoutes"))
 
 app.use("/api/companies", require("./routes/companyRoutes"))
-
+app.use("/api/users", require("./routes/userRoutes"))
 
 app.use(errorHandler)
 
