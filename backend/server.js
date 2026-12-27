@@ -74,6 +74,11 @@ app.use(
     require("./routes/vehicleRoutes")
 )
 
+app.use(
+    "/api/deliveries",
+    require("./routes/deliveryRoutes")
+)
+
 
 // ==================== ERROR HANDLER ====================
 
@@ -84,5 +89,7 @@ app.use(errorHandler)
 
 app.listen(port, () => {
 
-    console.log("Server running .....")
+    console.log(
+        "Server running on port " + port
+    )
 })
