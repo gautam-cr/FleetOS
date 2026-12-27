@@ -1,5 +1,5 @@
-
 const Driver = require("../models/driverModel")
+const Trip = require("../models/tripModel")
 const User = require("../models/userModel")
 const createError = require("../utils/createError")
 const mongoose = require("mongoose")
@@ -774,86 +774,63 @@ const updateDriverAvailabilityService = async (
         )
     }
 
-    const driver = await getDriverByIdService(
-        companyId,
-        id
-    )
+    const session = await mongoose.startSession()
 
-    if (ownerUserId !== null &&
-        String(driver.userId._id) !== String(ownerUserId)) {
-        throw createError("Driver not found", 404)
-    }
+    try {
+        return await session.withTransaction(async () => {
+            const filter = { _id: id, companyId }
+            if (ownerUserId !== null) filter.userId = ownerUserId
 
-    if (["assigned", "on_trip"].includes(
-        driver.availabilityStatus
-    )) {
-        throw createError(
-            "Cannot change availability during an active assignment",
-            409
-        )
-    }
+            const driver = await Driver.findOne(filter).session(session)
+            if (!driver) throw createError("Driver not found", 404)
 
-    if (availabilityStatus === "available") {
+            const user = await User.findOne({
+                _id: driver.userId, companyId, role: "driver"
+            }).session(session)
+            if (!user) throw createError("Driver not found", 404)
 
-        if (!driver.userId.isActive) {
-            throw createError(
-                "Driver account is deactivated",
-                403
-            )
-        }
+            const activeTrip = await Trip.exists({
+                companyId, driverId: driver._id,
+                $or: [
+                    { isActive: true },
+                    { status: { $in: ["assigned", "in_progress"] } }
+                ]
+            }).session(session)
 
-        const licenseStatus = getLicenseStatus(
-            driver.licenseExpiry
-        )
-
-        if (!licenseStatus.isValid) {
-            throw createError(
-                "Driver license has expired",
-                400
-            )
-        }
-    }
-
-    const filter = {
-        _id: id,
-        companyId: companyId,
-        availabilityStatus: {
-            $in: allowedStatuses
-        }
-    }
-
-    if (ownerUserId !== null) {
-        filter.userId = ownerUserId
-    }
-
-    if (availabilityStatus === "available") {
-
-        filter.licenseExpiry = {
-            $gte: new Date(getToday())
-        }
-    }
-
-    const updatedDriver = await Driver.findOneAndUpdate(
-        filter,
-        {
-            $set: {
-                availabilityStatus: availabilityStatus
+            if (activeTrip || !allowedStatuses.includes(driver.availabilityStatus)) {
+                throw createError("Cannot change availability during an active assignment", 409)
             }
-        },
-        {
-            returnDocument: "after",
-            runValidators: true
-        }
-    )
 
-    if (!updatedDriver) {
-        throw createError(
-            "Driver availability or eligibility has changed",
-            409
-        )
+            if (availabilityStatus === "available") {
+                if (!user.isActive) {
+                    throw createError("Driver account is deactivated", 403)
+                }
+                if (!getLicenseStatus(driver.licenseExpiry).isValid) {
+                    throw createError("Driver license has expired", 400)
+                }
+                filter.licenseExpiry = { $gte: new Date(getToday()) }
+            }
+
+            filter.availabilityStatus = driver.availabilityStatus
+
+            const updatedDriver = await Driver.findOneAndUpdate(
+                filter,
+                { $set: { availabilityStatus }, $inc: { __v: 1 } },
+                { session, returnDocument: "after", runValidators: true }
+            )
+
+            if (!updatedDriver) {
+                throw createError("Driver availability or eligibility has changed", 409)
+            }
+            return updatedDriver
+        }, {
+            readConcern: { level: "snapshot" },
+            writeConcern: { w: "majority" },
+            readPreference: "primary"
+        })
+    } finally {
+        await session.endSession()
     }
-
-    return updatedDriver
 }
 
 

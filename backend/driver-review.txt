@@ -1,0 +1,415 @@
+
+const {
+    createDriverService,
+    getAllDriversService,
+    getDriverByIdService,
+    updateDriverService,
+    updateDriverLicenseService,
+    getDriverLicenseService,
+    updateDriverAvailabilityService,
+    getOwnDriverProfileService,
+    updateOwnDriverAvailabilityService
+} = require("../services/driverServices")
+
+
+// ==================== CREATE DRIVER ====================
+
+const createDriver = async (req, res) => {
+
+    const driver = await createDriverService(
+        req.companyId,
+        req.body
+    )
+
+    res.status(201).json({
+        success: true,
+        message: "Driver profile created successfully",
+        driver: driver
+    })
+}
+
+
+// ==================== GET ALL DRIVERS ====================
+
+const getAllDrivers = async (req, res) => {
+
+    const result = await getAllDriversService(
+        req.companyId,
+        req.query
+    )
+
+    res.status(200).json({
+        success: true,
+        count: result.drivers.length,
+        pagination: result.pagination,
+        drivers: result.drivers
+    })
+}
+
+
+// ==================== GET DRIVER BY ID ====================
+
+const getDriverById = async (req, res) => {
+
+    const driver = await getDriverByIdService(
+        req.companyId,
+        req.params.id
+    )
+
+    res.status(200).json({
+        success: true,
+        driver: driver
+    })
+}
+
+
+// ==================== UPDATE DRIVER ====================
+
+const updateDriver = async (req, res) => {
+
+    const driver = await updateDriverService(
+        req.companyId,
+        req.params.id,
+        req.body
+    )
+
+    res.status(200).json({
+        success: true,
+        message: "Driver information updated successfully",
+        driver: driver
+    })
+}
+
+
+// ==================== UPDATE DRIVER LICENSE ====================
+
+const updateDriverLicense = async (req, res) => {
+
+    const result = await updateDriverLicenseService(
+        req.companyId,
+        req.params.id,
+        req.body
+    )
+
+    res.status(200).json({
+        success: true,
+        message: "Driver license updated successfully",
+        driver: result.driver,
+        licenseStatus: result.licenseStatus
+    })
+}
+
+
+// ==================== GET DRIVER LICENSE ====================
+
+const getDriverLicense = async (req, res) => {
+
+    const license = await getDriverLicenseService(
+        req.companyId,
+        req.params.id
+    )
+
+    res.status(200).json({
+        success: true,
+        license: license
+    })
+}
+
+
+// ==================== UPDATE DRIVER AVAILABILITY ====================
+
+const updateDriverAvailability = async (req, res) => {
+
+    const driver = await updateDriverAvailabilityService(
+        req.companyId,
+        req.params.id,
+        req.body
+    )
+
+    res.status(200).json({
+        success: true,
+        message: "Driver availability updated successfully",
+        driver: driver
+    })
+}
+
+
+// ==================== GET OWN DRIVER PROFILE ====================
+
+const getOwnDriverProfile = async (req, res) => {
+
+    const result = await getOwnDriverProfileService(
+        req.companyId,
+        req.user.userId
+    )
+
+    res.status(200).json({
+        success: true,
+        driver: result.driver,
+        licenseStatus: result.licenseStatus
+    })
+}
+
+
+// ==================== UPDATE OWN AVAILABILITY ====================
+
+const updateOwnDriverAvailability = async (req, res) => {
+
+    const driver = await updateOwnDriverAvailabilityService(
+        req.companyId,
+        req.user.userId,
+        req.body
+    )
+
+    res.status(200).json({
+        success: true,
+        message: "Availability updated successfully",
+        driver: driver
+    })
+}
+
+
+// ==================== EXPORTS ====================
+
+module.exports = {
+    createDriver,
+    getAllDrivers,
+    getDriverById,
+    updateDriver,
+    updateDriverLicense,
+    getDriverLicense,
+    updateDriverAvailability,
+    getOwnDriverProfile,
+    updateOwnDriverAvailability
+}
+
+const express = require("express")
+const router = express.Router()
+
+const validate = require("../middleware/validateToken")
+const verifyAccount = require("../middleware/verifyAccount")
+const authorizeRoles = require("../middleware/authorizeRoles")
+const tenantIsolation = require("../middleware/tenantIsolation")
+
+const {
+    createDriver,
+    getAllDrivers,
+    getDriverById,
+    updateDriver,
+    updateDriverLicense,
+    getDriverLicense,
+    updateDriverAvailability,
+    getOwnDriverProfile,
+    updateOwnDriverAvailability
+} = require("../controllers/driverController")
+
+
+// ==================== CREATE DRIVER ====================
+
+router.post(
+    "/",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin"),
+    tenantIsolation,
+    createDriver
+)
+
+
+// ==================== GET ALL DRIVERS ====================
+
+router.get(
+    "/",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin", "dispatcher"),
+    tenantIsolation,
+    getAllDrivers
+)
+
+
+// ==================== GET OWN DRIVER PROFILE ====================
+
+router.get(
+    "/me",
+    validate,
+    verifyAccount,
+    authorizeRoles("driver"),
+    tenantIsolation,
+    getOwnDriverProfile
+)
+
+
+// ==================== UPDATE OWN AVAILABILITY ====================
+
+router.patch(
+    "/me/availability",
+    validate,
+    verifyAccount,
+    authorizeRoles("driver"),
+    tenantIsolation,
+    updateOwnDriverAvailability
+)
+
+
+// ==================== GET DRIVER LICENSE ====================
+
+router.get(
+    "/:id/license",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin", "dispatcher"),
+    tenantIsolation,
+    getDriverLicense
+)
+
+
+// ==================== UPDATE DRIVER LICENSE ====================
+
+router.patch(
+    "/:id/license",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin"),
+    tenantIsolation,
+    updateDriverLicense
+)
+
+
+// ==================== UPDATE DRIVER AVAILABILITY ====================
+
+router.patch(
+    "/:id/availability",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin", "dispatcher"),
+    tenantIsolation,
+    updateDriverAvailability
+)
+
+
+// ==================== GET DRIVER BY ID ====================
+
+router.get(
+    "/:id",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin", "dispatcher"),
+    tenantIsolation,
+    getDriverById
+)
+
+
+// ==================== UPDATE DRIVER ====================
+
+router.patch(
+    "/:id",
+    validate,
+    verifyAccount,
+    authorizeRoles("company_admin"),
+    tenantIsolation,
+    updateDriver
+)
+
+
+module.exports = router
+
+const mongoose = require("mongoose")
+
+const driverSchema = new mongoose.Schema({
+
+    userId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        required: true,
+        unique: true
+    },
+
+    companyId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Company",
+        required: true
+    },
+
+    licenseNumber: {
+        type: String,
+        required: true,
+        trim: true,
+        uppercase: true
+    },
+
+    licenseExpiry: {
+        type: Date,
+        required: true
+    },
+
+    licenseCategories: {
+        type: [{
+            type: String,
+            trim: true,
+            uppercase: true
+        }],
+        required: true,
+        validate: {
+            validator: function (categories) {
+                return categories.length > 0 &&
+                    categories.every(category =>
+                        category.length > 0
+                    )
+            },
+            message: "At least one license category is required"
+        }
+    },
+
+    joiningDate: {
+        type: Date,
+        required: true
+    },
+
+    availabilityStatus: {
+        type: String,
+        enum: [
+            "available",
+            "assigned",
+            "on_trip",
+            "off_duty",
+            "unavailable"
+        ],
+        default: "off_duty"
+    }
+
+}, {
+    timestamps: true
+})
+
+
+// Prevent duplicate licenses within a company
+
+driverSchema.index(
+    {
+        companyId: 1,
+        licenseNumber: 1
+    },
+    {
+        unique: true
+    }
+)
+
+
+// Optimize company driver availability queries
+
+driverSchema.index({
+    companyId: 1,
+    availabilityStatus: 1
+})
+
+
+// Optimize license expiry queries
+
+driverSchema.index({
+    companyId: 1,
+    licenseExpiry: 1
+})
+
+
+module.exports = mongoose.model("Driver", driverSchema)

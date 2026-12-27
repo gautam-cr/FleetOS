@@ -1,14 +1,48 @@
-const mongoose=require("mongoose")
-async function connect() {
-    try{
-        await mongoose.connect(process.env.CONNECTION_STRING)
-        console.log(`database conncect at ${process.env.CONNECTION_STRING}`)
-    }
-    catch(error){
-        console.log("database not connected")
-        console.log(error.message)
 
+const mongoose = require("mongoose")
+
+
+// ==================== DATABASE CONNECTION ====================
+
+const connect = async () => {
+
+    const connectionString =
+        process.env.CONNECTION_STRING
+
+
+    if (!connectionString) {
+
+        throw new Error(
+            "CONNECTION_STRING is missing from environment variables"
+        )
     }
-    
+
+
+    const connection = await mongoose.connect(
+
+        connectionString,
+
+        {
+            serverSelectionTimeoutMS: 10000
+        }
+    )
+
+
+    console.log(
+        "MongoDB connected successfully"
+    )
+
+
+    console.log(
+        "Database:",
+        connection.connection.name
+    )
+
+
+    return connection
 }
-module.exports=connect
+
+
+// ==================== EXPORT ====================
+
+module.exports = connect

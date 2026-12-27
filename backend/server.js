@@ -2,35 +2,38 @@
 require("dotenv").config()
 
 const express = require("express")
-
+const http = require("http")
 const cookieparser = require("cookie-parser")
-
 const helmet = require("helmet")
-
 const cors = require("cors")
+const mongoose = require("mongoose")
 
 const connect = require("./config/db")
 
-const errorHandler = require(
-    "./middleware/errorHandler"
-)
+const {
+    initializeSocket
+} = require("./config/socket")
 
+const errorHandler = require("./middleware/errorHandler")
 
 const app = express()
 
+const httpServer = http.createServer(app)
+
 const port = process.env.PORT || 5000
-
-
-// ==================== DATABASE CONNECTION ====================
-
-connect()
 
 
 // ==================== MIDDLEWARE ====================
 
 app.use(helmet())
 
-app.use(cors())
+app.use(cors({
+    origin:
+        process.env.CLIENT_ORIGIN ||
+        "http://localhost:5173",
+
+    credentials: true
+}))
 
 app.use(express.json())
 
@@ -91,6 +94,16 @@ app.use(
     require("./routes/tripRoutes")
 )
 
+app.use(
+    "/api/gps",
+    require("./routes/gpsRoutes")
+)
+
+
+app.use(
+    "/api/routes",
+    require("./routes/tripRouteRoutes")
+)
 
 // ==================== ERROR HANDLER ====================
 
@@ -99,9 +112,50 @@ app.use(errorHandler)
 
 // ==================== START SERVER ====================
 
-app.listen(port, () => {
+const startServer = async () => {
 
-    console.log(
-        "Server running on port " + port
-    )
-})
+    try {
+
+        await connect()
+
+        initializeSocket(httpServer)
+
+        await new Promise((resolve, reject) => {
+
+            httpServer.once("error", reject)
+
+            httpServer.listen(port, () => {
+
+                httpServer.removeListener(
+                    "error",
+                    reject
+                )
+
+                resolve()
+            })
+        })
+
+        console.log(
+            "Server running on port " + port
+        )
+
+        console.log(
+            "FleetOS real-time server is ready"
+        )
+
+    } catch (error) {
+
+        console.error(
+            "FleetOS startup failed:",
+            error.message
+        )
+
+        await mongoose.disconnect().catch(
+            () => {}
+        )
+
+        process.exit(1)
+    }
+}
+
+startServer()
