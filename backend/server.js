@@ -2,12 +2,19 @@
 require("dotenv").config()
 
 const express = require("express")
+
 const cookieparser = require("cookie-parser")
+
 const helmet = require("helmet")
+
 const cors = require("cors")
 
 const connect = require("./config/db")
-const errorHandler = require("./middleware/errorHandler")
+
+const errorHandler = require(
+    "./middleware/errorHandler"
+)
+
 
 const app = express()
 
@@ -77,6 +84,11 @@ app.use(
 app.use(
     "/api/deliveries",
     require("./routes/deliveryRoutes")
+)
+
+app.use(
+    "/api/trips",
+    require("./routes/tripRoutes")
 )
 
 
