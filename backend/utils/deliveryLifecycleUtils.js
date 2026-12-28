@@ -215,7 +215,6 @@ const buildStatusUpdate = (
 
 
 // ==================== EXPORTS ====================
-
 module.exports = {
     deliveryStatuses,
     terminalStatuses,

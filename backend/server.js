@@ -1,4 +1,3 @@
-
 require("dotenv").config()
 
 const express = require("express")
@@ -14,7 +13,32 @@ const {
     initializeSocket
 } = require("./config/socket")
 
+const {
+
+    startNotificationWatcher,
+
+    stopNotificationWatcher
+
+} = require("./services/notificationWatcherServices")
+
+const {
+
+    startOperationalAlertWorker,
+
+    stopOperationalAlertWorker
+
+} = require("./services/operationalAlertServices")
+
+const {
+
+    startAlertMonitoringWorker,
+
+    stopAlertMonitoringWorker
+
+} = require("./services/alertMonitoringServices")
+
 const errorHandler = require("./middleware/errorHandler")
+
 
 const app = express()
 
@@ -28,6 +52,7 @@ const port = process.env.PORT || 5000
 app.use(helmet())
 
 app.use(cors({
+
     origin:
         process.env.CLIENT_ORIGIN ||
         "http://localhost:5173",
@@ -57,42 +82,63 @@ app.get("/", (req, res) => {
 })
 
 
-// ==================== API ROUTES ====================
+// ==================== AUTHENTICATION ====================
 
 app.use(
     "/api/auth",
     require("./routes/authRoutes")
 )
 
+
+// ==================== COMPANY MANAGEMENT ====================
+
 app.use(
     "/api/companies",
     require("./routes/companyRoutes")
 )
+
+
+// ==================== EMPLOYEE MANAGEMENT ====================
 
 app.use(
     "/api/users",
     require("./routes/userRoutes")
 )
 
+
+// ==================== DRIVER MANAGEMENT ====================
+
 app.use(
     "/api/drivers",
     require("./routes/driverRoutes")
 )
+
+
+// ==================== VEHICLE MANAGEMENT ====================
 
 app.use(
     "/api/vehicles",
     require("./routes/vehicleRoutes")
 )
 
+
+// ==================== DELIVERY MANAGEMENT ====================
+
 app.use(
     "/api/deliveries",
     require("./routes/deliveryRoutes")
 )
 
+
+// ==================== TRIP MANAGEMENT ====================
+
 app.use(
     "/api/trips",
     require("./routes/tripRoutes")
 )
+
+
+// ==================== GPS TRACKING ====================
 
 app.use(
     "/api/gps",
@@ -100,10 +146,29 @@ app.use(
 )
 
 
+// ==================== ROUTING AND OPTIMIZATION ====================
+
 app.use(
     "/api/routes",
     require("./routes/tripRouteRoutes")
 )
+
+
+// ==================== NOTIFICATIONS ====================
+
+app.use(
+    "/api/notifications",
+    require("./routes/notificationRoutes")
+)
+
+
+// ==================== ALERT MANAGEMENT ====================
+
+app.use(
+    "/api/alerts",
+    require("./routes/alertRoutes")
+)
+
 
 // ==================== ERROR HANDLER ====================
 
@@ -116,9 +181,32 @@ const startServer = async () => {
 
     try {
 
+        // Connect MongoDB
+
         await connect()
 
+
+        // Initialize Socket.IO
+
         initializeSocket(httpServer)
+
+
+        // Start notification change stream
+
+        startNotificationWatcher()
+
+
+        // Start route event operational alert worker
+
+        await startOperationalAlertWorker()
+
+
+        // Start automated monitoring worker
+
+        startAlertMonitoringWorker()
+
+
+        // Start shared HTTP server
 
         await new Promise((resolve, reject) => {
 
@@ -150,12 +238,36 @@ const startServer = async () => {
             error.message
         )
 
-        await mongoose.disconnect().catch(
-            () => {}
-        )
+
+        // Stop automated monitoring
+
+        await Promise.resolve()
+            .then(() => stopAlertMonitoringWorker())
+            .catch(() => {})
+
+
+        // Stop operational alert worker
+
+        await Promise.resolve()
+            .then(() => stopOperationalAlertWorker())
+            .catch(() => {})
+
+
+        // Stop notification watcher
+
+        await Promise.resolve()
+            .then(() => stopNotificationWatcher())
+            .catch(() => {})
+
+
+        // Disconnect MongoDB
+
+        await mongoose.disconnect()
+            .catch(() => {})
 
         process.exit(1)
     }
 }
+
 
 startServer()

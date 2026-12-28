@@ -62,47 +62,106 @@ const routeEventSchema = new mongoose.Schema({
     recordedAt: {
         type: Date,
         required: true
+    },
+
+    // Phase 12.6 processing fields.
+
+    operationalProcessedAt: {
+        type: Date,
+        default: null
+    },
+
+    operationalOutcome: {
+        type: String,
+        enum: [
+            "alert_opened",
+            "alert_refreshed",
+            "alert_resolved",
+            "notification_created",
+            "no_open_alert",
+            "ignored_inactive_company",
+            "ignored_inactive_trip",
+            "ignored_route_version",
+            "ignored_out_of_order"
+        ],
+        default: null
+    },
+
+    operationalAlertId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Alert",
+        default: null
     }
 
 }, {
+
     timestamps: true
+
 })
 
 
-// Prevent duplicate transition events
-
-routeEventSchema.index(
-    {
-        companyId: 1,
-        tripId: 1,
-        eventKey: 1
-    },
-    {
-        unique: true,
-        name: "unique_route_event"
-    }
-)
-
-
-// Trip event history
+// ==================== EXISTING INDEXES ====================
 
 routeEventSchema.index({
+
     companyId: 1,
+
     tripId: 1,
-    recordedAt: -1
+
+    eventKey: 1
+
+}, {
+
+    unique: true,
+
+    name: "unique_route_event"
+
 })
 
 
-// Company event filtering
+routeEventSchema.index({
+
+    companyId: 1,
+
+    tripId: 1,
+
+    recordedAt: -1
+
+})
+
 
 routeEventSchema.index({
+
     companyId: 1,
+
     eventType: 1,
+
     recordedAt: -1
+
+})
+
+
+// ==================== NEW PROCESSING INDEX ====================
+
+routeEventSchema.index({
+
+    operationalProcessedAt: 1,
+
+    createdAt: 1,
+
+    _id: 1
+
+}, {
+
+    name: "pending_operational_events"
+
 })
 
 
 module.exports = mongoose.model(
+
     "RouteEvent",
+
     routeEventSchema
+
 )
