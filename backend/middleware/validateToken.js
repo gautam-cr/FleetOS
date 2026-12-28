@@ -1,44 +1,72 @@
-const jwt = require("jsonwebtoken")
+const {
+
+    verifyAccessToken
+
+} = require("../utils/generateToken")
+
+const createError = require("../utils/createError")
 
 const validate = (req, res, next) => {
 
-    const authHead = req.headers.authorization
+    const authorization = req.headers.authorization
 
-    if (!authHead || !authHead.startsWith("Bearer ")) {
-        const error = new Error("Please login to access")
-        error.statusCode = 401
-        return next(error)
+    if (typeof authorization !== "string") {
+
+        return next(
+
+            createError(
+                "Please login to access",
+                401
+            )
+        )
     }
 
-    const token = authHead.split(" ")[1]
-
-    if (!token) {
-        const error = new Error("Token is missing")
-        error.statusCode = 401
-        return next(error)
-    }
-
-    jwt.verify(token, process.env.ACCESS_TOKEN_SECRET,
-        { algorithms: ["HS256"] },
-        (err, decoded) => {
-
-            if (err) {
-                const error = new Error(
-                    "Invalid or expired token, please login again"
-                )
-                error.statusCode = 401
-                return next(error)
-            }
-
-            req.user = {
-                userId: decoded.userId,
-                role: decoded.role,
-                companyId: decoded.companyId
-            }
-
-            next()
-        }
+    const match = /^Bearer ([^\s]+)$/i.exec(
+        authorization
     )
+
+    if (!match) {
+
+        return next(
+
+            createError(
+                "Invalid authorization header",
+                401
+            )
+        )
+    }
+
+    try {
+
+        const decoded = verifyAccessToken(match[1])
+
+        req.user = {
+
+            userId: decoded.userId,
+
+            role: decoded.role,
+
+            companyId: decoded.companyId
+
+        }
+
+        req.authExpiresAt = decoded.exp * 1000
+
+        return next()
+
+    } catch {
+
+        return next(
+
+            createError(
+
+                "Invalid or expired token, please login again",
+
+                401
+
+            )
+        )
+    }
 }
 
 module.exports = validate

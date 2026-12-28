@@ -1,280 +1,682 @@
-const Company=require("../models/companyModel")
-const User=require("../models/userModel")
-const RefreshToken=require("../models/refreshTokenModel")
-const bcrypt=require("bcrypt")
-const jwt=require("jsonwebtoken")
-const createError=require("../utils/createError")
+const mongoose = require("mongoose")
+
+const bcrypt = require("bcrypt")
+
+const crypto = require("node:crypto")
+
+const Company = require("../models/companyModel")
+
+const User = require("../models/userModel")
+
+const RefreshToken = require("../models/refreshTokenModel")
+
+const createError = require("../utils/createError")
 
 const {
+
     generateAccessToken,
+
     generateRefreshToken,
+
+    verifyRefreshToken,
+
     hashToken
 
-}=require("../utils/generateToken")
+} = require("../utils/generateToken")
 
+const TRANSACTION_OPTIONS = {
 
+    readConcern: { level: "snapshot" },
 
+    writeConcern: { w: "majority" },
 
+    readPreference: "primary"
 
-const registerCompanyService = async (data) => {
+}
 
-    const {
-        companyName,
-        companyEmail,
-        companyPhone,
-        address,
-        city,
-        state,
-        gstNumber,
-        adminName,
-        adminEmail,
-        adminPhone,
-        password
-    } = data
+// Dummy hash prevents skipping bcrypt comparison
+// when an email does not exist.
 
-    if (!companyName || !companyEmail || !companyPhone ||
-        !address || !city || !adminName || !adminEmail ||
-        !adminPhone || !password) {
+const dummyPasswordHash = bcrypt.hashSync(
 
-        throw createError("Please fill all required fields", 400)
+    crypto.randomBytes(32).toString("hex"),
+
+    12
+
+)
+
+// ==================== VALIDATE BODY ====================
+
+const validateBody = (data, allowedFields) => {
+
+    if (
+
+        !data ||
+
+        typeof data !== "object" ||
+
+        Array.isArray(data)
+
+    ) {
+
+        throw createError(
+            "Invalid request body",
+            400
+        )
     }
 
-    if (typeof password !== "string" ||
-        password.length < 8 ||
-        Buffer.byteLength(password, "utf8") > 72) {
+    if (
 
-        throw createError("Invalid password length", 400)
+        Object.keys(data).some(
+
+            field => !allowedFields.includes(field)
+
+        )
+
+    ) {
+
+        throw createError(
+            "Unsupported request fields",
+            400
+        )
+    }
+}
+
+// ==================== VALIDATE TEXT ====================
+
+const requiredText = (value, field, maxLength) => {
+
+    if (
+
+        typeof value !== "string" ||
+
+        !value.trim() ||
+
+        value.trim().length > maxLength
+
+    ) {
+
+        throw createError(
+
+            `Invalid or missing ${field}`,
+
+            400
+
+        )
     }
 
-    const existingCompany = await Company.findOne({
-        email: companyEmail
-    })
+    return value.trim()
+}
 
-    if (existingCompany) {
-        throw createError("Company already registered", 409)
+const optionalText = (value, field, maxLength) => {
+
+    if (value == null || value === "") {
+
+        return undefined
     }
 
-    const existingUser = await User.findOne({
-        email: adminEmail
-    })
+    return requiredText(value, field, maxLength)
+}
 
-    if (existingUser) {
-        throw createError("Admin email already registered", 409)
+// ==================== VALIDATE EMAIL ====================
+
+const normalizeEmail = value => {
+
+    const email = requiredText(
+
+        value,
+
+        "email",
+
+        254
+
+    ).toLowerCase()
+
+    const emailPattern =
+        /^[^\s@\x00-\x1F\x7F]+@[^\s@\x00-\x1F\x7F]+\.[^\s@\x00-\x1F\x7F]+$/
+
+    if (!emailPattern.test(email)) {
+
+        throw createError(
+            "Invalid email address",
+            400
+        )
     }
 
-    const hashedPassword = await bcrypt.hash(password, 12)
+    return email
+}
 
-    const company = await Company.create({
-        name: companyName,
-        email: companyEmail,
-        phone: companyPhone,
-        address,
-        city,
-        state,
-        gstNumber
-    })
+// ==================== VALIDATE PASSWORD ====================
 
-    const admin = await User.create({
-        name: adminName,
-        email: adminEmail,
-        phone: adminPhone,
-        password: hashedPassword,
-        role: "company_admin",
-        companyId: company._id
-    }).catch(async (error) => {
-        await Company.findByIdAndDelete(company._id)
-        throw error
-    })
+const validatePassword = (
 
-    return {
-        company: company,
-        admin: {
-            id: admin._id,
-            name: admin.name,
-            email: admin.email,
-            role: admin.role,
-            companyId: admin.companyId
+    password,
+
+    registration = false
+
+) => {
+
+    if (
+
+        typeof password !== "string" ||
+
+        !password.length ||
+
+        Buffer.byteLength(password, "utf8") > 72
+
+    ) {
+
+        throw createError(
+            "Invalid password length or format",
+            400
+        )
+    }
+
+    if (
+
+        registration &&
+
+        (
+            password.length < 8 ||
+            !password.trim()
+        )
+
+    ) {
+
+        throw createError(
+
+            "Password must contain at least 8 characters",
+
+            400
+
+        )
+    }
+
+    // Never trim or lowercase passwords.
+
+    return password
+}
+
+// ==================== VERIFY ACTIVE ACCOUNT ====================
+
+const verifyActiveUser = async (
+
+    user,
+
+    session = null
+
+) => {
+
+    if (!user || !user.isActive) {
+
+        throw createError(
+            "Account is inactive",
+            403
+        )
+    }
+
+    if (user.role === "super_admin") {
+
+        if (user.companyId != null) {
+
+            throw createError(
+                "Invalid platform administrator account",
+                403
+            )
+        }
+
+    } else {
+
+        const company = await Company.findOne({
+
+            _id: user.companyId,
+
+            isActive: true
+
+        }).session(session)
+
+        if (!company) {
+
+            throw createError(
+                "Company is inactive",
+                403
+            )
         }
     }
 }
-const loginService = async (data) => {
 
-    const { email, password } = data
+// ==================== CREATE AUTH SESSION ====================
 
-    if (!email || !password) {
-        throw createError("Please enter email and password", 400)
-    }
+const createAuthSession = async (
 
-    if (typeof email !== "string" || typeof password !== "string") {
-        throw createError("Invalid email or password format", 400)
-    }
+    user,
 
-    const user = await User.findOne({
-        email: email.trim().toLowerCase()
-    }).select("+password")
+    session = null
 
-    if (!user || !(await bcrypt.compare(password, user.password))) {
-        throw createError("Invalid email or password", 401)
-    }
-
-    if (!user.isActive) {
-        throw createError("Your account is deactivated", 403)
-    }
-
-    if (user.role !== "super_admin") {
-
-        const company = await Company.findById(user.companyId)
-
-        if (!company || !company.isActive) {
-            throw createError("Company is inactive", 403)
-        }
-    }
+) => {
 
     const accessToken = generateAccessToken(user)
+
     const refreshToken = generateRefreshToken(user)
 
-    const decoded = jwt.decode(refreshToken)
+    const decoded = verifyRefreshToken(refreshToken)
+
     const expiresAt = new Date(decoded.exp * 1000)
 
-    await RefreshToken.create({
+    await RefreshToken.create([{
+
         userId: user._id,
+
         token: hashToken(refreshToken),
-        expiresAt: expiresAt
-    })
+
+        expiresAt,
+
+        isRevoked: false
+
+    }], session ? { session } : {})
 
     return {
-        accessToken: accessToken,
-        refreshToken: refreshToken,
-        expiresAt: expiresAt,
+
+        accessToken,
+
+        refreshToken,
+
+        expiresAt
+
+    }
+}
+
+// ==================== REGISTER COMPANY ====================
+
+const registerCompanyService = async data => {
+
+    validateBody(data, [
+
+        "companyName",
+
+        "companyEmail",
+
+        "companyPhone",
+
+        "address",
+
+        "city",
+
+        "state",
+
+        "gstNumber",
+
+        "adminName",
+
+        "adminEmail",
+
+        "adminPhone",
+
+        "password"
+
+    ])
+
+    const companyData = {
+
+        name: requiredText(
+            data.companyName, "company name", 120
+        ),
+
+        email: normalizeEmail(data.companyEmail),
+
+        phone: requiredText(
+            data.companyPhone, "company phone", 30
+        ),
+
+        address: requiredText(
+            data.address, "address", 500
+        ),
+
+        city: requiredText(
+            data.city, "city", 100
+        ),
+
+        state: optionalText(
+            data.state, "state", 100
+        ),
+
+        gstNumber: optionalText(
+            data.gstNumber, "GST number", 32
+        )
+
+    }
+
+    const adminData = {
+
+        name: requiredText(
+            data.adminName, "admin name", 120
+        ),
+
+        email: normalizeEmail(data.adminEmail),
+
+        phone: requiredText(
+            data.adminPhone, "admin phone", 30
+        )
+
+    }
+
+    const password = validatePassword(
+
+        data.password,
+
+        true
+
+    )
+
+    const hashedPassword = await bcrypt.hash(
+
+        password,
+
+        12
+
+    )
+
+    return mongoose.connection.transaction(
+
+        async session => {
+
+            const existingCompany = await Company.findOne({
+
+                email: companyData.email
+
+            }).session(session)
+
+            if (existingCompany) {
+
+                throw createError(
+                    "Company already registered",
+                    409
+                )
+            }
+
+            const existingUser = await User.findOne({
+
+                email: adminData.email
+
+            }).session(session)
+
+            if (existingUser) {
+
+                throw createError(
+                    "Admin email already registered",
+                    409
+                )
+            }
+
+            const [company] = await Company.create(
+
+                [companyData],
+
+                { session }
+
+            )
+
+            const [admin] = await User.create([{
+
+                ...adminData,
+
+                password: hashedPassword,
+
+                role: "company_admin",
+
+                companyId: company._id,
+
+                isActive: true
+
+            }], { session })
+
+            return {
+
+                company,
+
+                admin: {
+
+                    id: admin._id,
+
+                    name: admin.name,
+
+                    email: admin.email,
+
+                    role: admin.role,
+
+                    companyId: admin.companyId
+
+                }
+            }
+        },
+
+        TRANSACTION_OPTIONS
+    )
+}
+
+// ==================== LOGIN ====================
+
+const loginService = async data => {
+
+    validateBody(data, [
+
+        "email",
+
+        "password"
+
+    ])
+
+    const email = normalizeEmail(data.email)
+
+    const password = validatePassword(data.password)
+
+    const user = await User.findOne({
+
+        email
+
+    }).select("+password")
+
+    const passwordMatches = await bcrypt.compare(
+
+        password,
+
+        user?.password || dummyPasswordHash
+
+    )
+
+    if (!user || !passwordMatches) {
+
+        throw createError(
+
+            "Invalid email or password",
+
+            401
+
+        )
+    }
+
+    await verifyActiveUser(user)
+
+    const tokens = await createAuthSession(user)
+
+    return {
+
+        ...tokens,
+
         user: {
+
             id: user._id,
+
             name: user.name,
+
             email: user.email,
+
             role: user.role,
+
             companyId: user.companyId
+
         }
     }
 }
-const getCurrentUserService = async (userId) => {
 
-    const user = await User.findById(userId)
-        .select("-password")
+// ==================== GET CURRENT USER ====================
+
+const getCurrentUserService = async userId => {
+
+    const user = await User.findById(
+
+        userId
+
+    ).select("-password")
 
     if (!user) {
-        throw createError("User not found", 404)
+
+        throw createError(
+            "User not found",
+            404
+        )
     }
 
-    if (!user.isActive) {
-        throw createError("Account is deactivated", 403)
-    }
+    await verifyActiveUser(user)
 
     return user
 }
-const refreshService = async (refreshToken) => {
+
+// ==================== REFRESH TOKEN ROTATION ====================
+
+const refreshService = async refreshToken => {
 
     if (!refreshToken) {
-        throw createError("Refresh token is missing", 401)
-    }
 
-    const decoded = await new Promise((resolve, reject) => {
-
-        jwt.verify(
-            refreshToken,
-            process.env.REFRESH_TOKEN_SECRET,
-            { algorithms: ["HS256"] },
-            (err, decoded) => {
-
-                if (err) {
-                    return reject(
-                        createError("Invalid or expired refresh token", 401)
-                    )
-                }
-
-                resolve(decoded)
-            }
+        throw createError(
+            "Refresh token is missing",
+            401
         )
-    })
-
-    const storedToken = await RefreshToken.findOne({
-        token: hashToken(refreshToken),
-        userId: decoded.userId,
-        isRevoked: false,
-        expiresAt: { $gt: new Date() }
-    })
-
-    if (!storedToken) {
-        throw createError("Refresh token is invalid or revoked", 401)
     }
 
-    const user = await User.findById(decoded.userId)
+    let decoded
 
-    if (!user || !user.isActive) {
-        throw createError("Account is inactive", 403)
+    try {
+
+        decoded = verifyRefreshToken(refreshToken)
+
+    } catch {
+
+        throw createError(
+
+            "Invalid or expired refresh token",
+
+            401
+
+        )
     }
 
-    if (user.role !== "super_admin") {
+    return mongoose.connection.transaction(
 
-        const company = await Company.findById(user.companyId)
+        async session => {
 
-        if (!company || !company.isActive) {
-            throw createError("Company is inactive", 403)
-        }
-    }
+            // Reserve and revoke old token atomically.
 
-    const revokedToken = await RefreshToken.findOneAndUpdate(
-        {
-            _id: storedToken._id,
-            isRevoked: false,
-            expiresAt: { $gt: new Date() }
-        },
-        {
-            isRevoked: true
-        }
-    )
+            const revokedToken = await RefreshToken.findOneAndUpdate({
 
-    if (!revokedToken) {
-        throw createError("Refresh token already used", 401)
-    }
-
-    const newAccessToken = generateAccessToken(user)
-    const newRefreshToken = generateRefreshToken(user)
-
-    const newDecoded = jwt.decode(newRefreshToken)
-    const expiresAt = new Date(newDecoded.exp * 1000)
-
-    await RefreshToken.create({
-        userId: user._id,
-        token: hashToken(newRefreshToken),
-        expiresAt: expiresAt
-    })
-
-    return {
-        accessToken: newAccessToken,
-        refreshToken: newRefreshToken,
-        expiresAt: expiresAt
-    }
-}
-
-const logoutService = async (refreshToken) => {
-
-    if (refreshToken) {
-
-        await RefreshToken.findOneAndUpdate(
-            {
                 token: hashToken(refreshToken),
-                isRevoked: false
+
+                userId: decoded.userId,
+
+                isRevoked: false,
+
+                expiresAt: { $gt: new Date() }
+
             },
+
             {
-                isRevoked: true
+
+                $set: {
+
+                    isRevoked: true
+
+                }
+            },
+
+            {
+
+                session,
+
+                returnDocument: "after"
+
+            })
+
+            if (!revokedToken) {
+
+                throw createError(
+
+                    "Refresh token is invalid, revoked or already used",
+
+                    401
+
+                )
             }
-        )
-    }
+
+            const user = await User.findById(
+
+                decoded.userId
+
+            ).session(session)
+
+            await verifyActiveUser(user, session)
+
+            // Insert replacement inside the same transaction.
+
+            return createAuthSession(user, session)
+        },
+
+        TRANSACTION_OPTIONS
+    )
 }
 
+// ==================== LOGOUT ====================
 
+const logoutService = async refreshToken => {
 
+    if (
+
+        typeof refreshToken === "string" &&
+
+        refreshToken.length > 0 &&
+
+        refreshToken.length <= 4096
+
+    ) {
+
+        await RefreshToken.updateOne({
+
+            token: hashToken(refreshToken),
+
+            isRevoked: false
+
+        },
+
+        {
+
+            $set: {
+
+                isRevoked: true
+
+            }
+        })
+    }
+}
 
 module.exports = {
-    registerCompanyService,loginService,getCurrentUserService,refreshService,logoutService
-}
 
+    registerCompanyService,
+
+    loginService,
+
+    getCurrentUserService,
+
+    refreshService,
+
+    logoutService
+
+}
