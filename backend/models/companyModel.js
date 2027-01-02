@@ -1,5 +1,8 @@
-const mongoose=require("mongoose")
-const companyModel=mongoose.Schema({
+const mongoose = require("mongoose")
+
+
+const companyModel = new mongoose.Schema({
+
     name: {
         type: String,
         required: true,
@@ -44,6 +47,13 @@ const companyModel=mongoose.Schema({
         default: true
     }
 
-},{timestamp:true}
+}, {
+
+    timestamps: true
+})
+
+
+module.exports = mongoose.model(
+    "Company",
+    companyModel
 )
-module.exports=mongoose.model('Company',companyModel)
